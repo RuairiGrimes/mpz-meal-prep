@@ -45,6 +45,12 @@ fun MpzNavigation(
     }
   }
 
+  fun restartToSplash() {
+    viewModel.restartFromScratch()
+    backStack.clear()
+    backStack.add(SplashRoute)
+  }
+
   fun switchTopTab(tab: MpzNavTab) {
     val target: NavKey = when (tab) {
       MpzNavTab.PREP -> ConfiguratorRoute
@@ -118,6 +124,7 @@ fun MpzNavigation(
               onApplyPreset = viewModel::applyCyclicalPreset,
               onOpenExtras = { backStack.add(NutritionalExtrasRoute) },
               onOpenExclusions = { backStack.add(ExclusionsRoute) },
+              onRestart = ::restartToSplash,
               onGenerateMeals = {
                 viewModel.generateMeals(freshSession = true)
                 backStack.add(GeneratedMealsRoute)
@@ -155,6 +162,7 @@ fun MpzNavigation(
                 backStack.add(CustomiseMealRoute)
               },
               onBackToConfigurator = { switchTopTab(MpzNavTab.PREP) },
+              onRestart = ::restartToSplash,
             )
           }
 
@@ -179,12 +187,17 @@ fun MpzNavigation(
               initialTab = key.initialTab,
               onSwitchSupermarket = viewModel::switchFinalSupermarket,
               onRescaleMealCount = viewModel::rescaleFinalMealCount,
+              onUpdateRecipeNotes = viewModel::updateRecipeNotes,
               onToggleShoppingItem = viewModel::toggleShoppingItemChecked,
+              onAddShoppingItem = viewModel::addShoppingListItem,
+              onEditShoppingItem = viewModel::editShoppingListItem,
+              onDeleteShoppingItem = viewModel::deleteShoppingListItem,
               onSaveBoth = viewModel::saveBothToFavourites,
               onSaveRecipeOnly = viewModel::saveRecipeOnlyToFavourites,
               onSaveListOnly = viewModel::saveShoppingListOnlyToFavourites,
               onBuildShareText = viewModel::buildShareTextForFinal,
               onGoToMeals = { switchTopTab(MpzNavTab.MEALS) },
+              onRestart = ::restartToSplash,
               onClearStatus = viewModel::clearStatusMessage,
             )
           }

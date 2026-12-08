@@ -65,6 +65,11 @@ class MpzExportSerializer(
     appendLine("Storage: ${recipe.storageGuidance}")
     appendLine("Reheating: ${recipe.reheatGuidance}")
     appendLine("Freezing: ${recipe.freezeGuidance}")
+    if (recipe.userNotes.isNotBlank()) {
+      appendLine()
+      appendLine("Personal Notes:")
+      appendLine(recipe.userNotes.trim())
+    }
   }.trimEnd()
 
   fun formatShoppingListAsText(list: ShoppingList): String = buildString {
@@ -79,10 +84,14 @@ class MpzExportSerializer(
       appendLine("[${aisle.label}]")
       aisleItems.forEach { item ->
         val box = if (item.checked) "[x]" else "[ ]"
-        appendLine(
-          "$box ${item.ingredientName} — ${item.totalRequiredGrams}g needed -> " +
-            "${item.packsToBuy}x ${item.packLabel} (${item.basketLineCostPence.formatGbp()})",
-        )
+        val line =
+          if (item.isCustom || item.totalRequiredGrams <= 0) {
+            "$box ${item.ingredientName} — ${item.packsToBuy}x ${item.packLabel} (${item.basketLineCostPence.formatGbp()})"
+          } else {
+            "$box ${item.ingredientName} — ${item.totalRequiredGrams}g needed -> " +
+              "${item.packsToBuy}x ${item.packLabel} (${item.basketLineCostPence.formatGbp()})"
+          }
+        appendLine(line)
       }
       appendLine()
     }

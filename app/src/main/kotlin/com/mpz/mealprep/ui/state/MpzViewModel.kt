@@ -8,6 +8,7 @@ import com.mpz.mealprep.data.local.UserExclusionEntity
 import com.mpz.mealprep.data.repository.SavedFavouriteRecipe
 import com.mpz.mealprep.data.repository.SavedFavouriteShoppingList
 import com.mpz.mealprep.domain.engine.MealGenerationResult
+import com.mpz.mealprep.domain.model.AisleCategory
 import com.mpz.mealprep.domain.model.BatchRecipe
 import com.mpz.mealprep.domain.model.CyclicalPreset
 import com.mpz.mealprep.domain.model.FreezerPreference
@@ -18,6 +19,7 @@ import com.mpz.mealprep.domain.model.MealConstraints
 import com.mpz.mealprep.domain.model.NutritionalExtraDefinition
 import com.mpz.mealprep.domain.model.ServingTemperature
 import com.mpz.mealprep.domain.model.ShoppingList
+import com.mpz.mealprep.domain.model.ShoppingListItem
 import com.mpz.mealprep.domain.model.Supermarket
 import com.mpz.mealprep.domain.model.SwapCandidate
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +44,7 @@ data class MpzUiState(
   val previousMealForUndo: GeneratedMeal? = null,
   val finalRecipe: BatchRecipe? = null,
   val finalShoppingList: ShoppingList? = null,
+  val activeSavedRecipeId: String? = null,
   val activeSavedListId: String? = null,
   val favouriteRecipes: List<SavedFavouriteRecipe> = emptyList(),
   val favouriteShoppingLists: List<SavedFavouriteShoppingList> = emptyList(),
@@ -222,6 +225,33 @@ class MpzViewModel(
 
   fun regenerateMeals() = generateMeals(freshSession = false)
 
+  fun restartFromScratch() {
+    val current = _uiState.value.constraints
+    val resetConstraints = MealConstraints(
+      excludedTags = current.excludedTags,
+      excludedIngredientIds = current.excludedIngredientIds,
+    )
+    _uiState.update {
+      it.copy(
+        constraints = resetConstraints,
+        generationResult = null,
+        sessionShownFingerprints = emptySet(),
+        regenerationStep = 0,
+        selectedMeal = null,
+        originalSelectedMeal = null,
+        previousMealForUndo = null,
+        finalRecipe = null,
+        finalShoppingList = null,
+        activeSavedRecipeId = null,
+        activeSavedListId = null,
+        statusMessage = null,
+      )
+    }
+    viewModelScope.launch {
+      container.repository.saveConstraints(resetConstraints)
+    }
+  }
+
   // ==================== Customise & Component Swaps ====================
 
   fun selectMealForCustomisation(meal: GeneratedMeal) {
@@ -284,6 +314,7 @@ class MpzViewModel(
       it.copy(
         finalRecipe = recipe,
         finalShoppingList = shoppingList,
+        activeSavedRecipeId = null,
         activeSavedListId = null,
       )
     }
@@ -294,12 +325,13 @@ class MpzViewModel(
     val meal = state.selectedMeal
     val currentList = state.finalShoppingList ?: return
     val checkedIds = currentList.items.filter { it.checked }.map { it.ingredientId }.toSet()
+    val customItems = currentList.items.filter { it.isCustom }
 
     val updatedMeal = meal?.let {
       container.swapService.repriceForSupermarket(it, supermarket, state.constraints.copy(preferredSupermarket = supermarket))
     }
     val components = updatedMeal?.allComponents ?: return
-    val updatedList = container.costCalculator.buildShoppingList(
+    val rebuiltList = container.costCalculator.buildShoppingList(
       id = currentList.id,
       title = currentList.title,
       components = components,
@@ -307,6 +339,9 @@ class MpzViewModel(
       supermarket = supermarket,
       checkedIngredientIds = checkedIds,
     )
+    val updatedList =
+      if (customItems.isEmpty()) rebuiltList
+      else rebuiltList.copy(items = rebuiltList.items + customItems).recalculateTotals()
 
     _uiState.update {
       it.copy(
@@ -322,10 +357,14 @@ class MpzViewModel(
     val meal = state.selectedMeal ?: return
     val currentList = state.finalShoppingList
     val checkedIds = currentList?.items?.filter { it.checked }?.map { it.ingredientId }?.toSet() ?: emptySet()
+    val customItems = currentList?.items?.filter { it.isCustom }.orEmpty()
+    val existingNotes = state.finalRecipe?.userNotes.orEmpty()
 
     val rescaledMeal = container.swapService.rescaleMealCount(meal, newMealCount, meal.supermarket)
-    val updatedRecipe = container.batchRecipeBuilder.build(rescaledMeal, state.constraints.servingTemperature)
-    val updatedList = container.costCalculator.buildShoppingList(
+    val updatedRecipe =
+      container.batchRecipeBuilder.build(rescaledMeal, state.constraints.servingTemperature)
+        .copy(userNotes = existingNotes)
+    val rebuiltList = container.costCalculator.buildShoppingList(
       id = currentList?.id ?: "list_${rescaledMeal.id}_x$newMealCount",
       title = rescaledMeal.name,
       components = rescaledMeal.allComponents,
@@ -333,6 +372,9 @@ class MpzViewModel(
       supermarket = rescaledMeal.supermarket,
       checkedIngredientIds = checkedIds,
     )
+    val updatedList =
+      if (customItems.isEmpty()) rebuiltList
+      else rebuiltList.copy(items = rebuiltList.items + customItems).recalculateTotals()
 
     _uiState.update {
       it.copy(
@@ -341,7 +383,95 @@ class MpzViewModel(
         finalShoppingList = updatedList,
       )
     }
+    persistActiveSavedRecipeIfLinked(updatedRecipe, rescaledMeal)
     persistActiveSavedListIfLinked(updatedList, rescaledMeal)
+  }
+
+  fun updateRecipeNotes(notes: String) {
+    val state = _uiState.value
+    val currentRecipe = state.finalRecipe ?: return
+    val updated = currentRecipe.copy(userNotes = notes)
+    _uiState.update { it.copy(finalRecipe = updated) }
+    persistActiveSavedRecipeIfLinked(updated, state.selectedMeal)
+  }
+
+  fun addShoppingListItem(
+    name: String,
+    packLabel: String,
+    packsToBuy: Int,
+    packPricePence: Int,
+    aisle: AisleCategory,
+  ) {
+    val cleanName = name.trim()
+    if (cleanName.isBlank()) return
+    val state = _uiState.value
+    val currentList = state.finalShoppingList ?: return
+    val safePacks = packsToBuy.coerceAtLeast(1)
+    val safePrice = packPricePence.coerceAtLeast(0)
+    val lineCost = safePacks * safePrice
+    val newItem = ShoppingListItem(
+      ingredientId = "custom_${System.currentTimeMillis()}_${currentList.items.size}",
+      ingredientName = cleanName,
+      aisle = aisle,
+      totalRequiredGrams = 0,
+      packWeightG = 0,
+      packLabel = packLabel.trim().ifBlank { "1 pack" },
+      packsToBuy = safePacks,
+      packPricePence = safePrice,
+      basketLineCostPence = lineCost,
+      amortizedBatchCostPence = lineCost,
+      isPantryStaple = false,
+      checked = false,
+      isCustom = true,
+    )
+    val updatedList = currentList.copy(items = currentList.items + newItem).recalculateTotals()
+    _uiState.update { it.copy(finalShoppingList = updatedList) }
+    persistActiveSavedListIfLinked(updatedList, state.selectedMeal)
+  }
+
+  fun editShoppingListItem(
+    ingredientId: String,
+    name: String,
+    packLabel: String,
+    packsToBuy: Int,
+    packPricePence: Int,
+    aisle: AisleCategory,
+  ) {
+    val cleanName = name.trim()
+    if (cleanName.isBlank()) return
+    val state = _uiState.value
+    val currentList = state.finalShoppingList ?: return
+    val safePacks = packsToBuy.coerceAtLeast(1)
+    val safePrice = packPricePence.coerceAtLeast(0)
+    val updatedItems = currentList.items.map { item ->
+      if (item.ingredientId == ingredientId) {
+        val lineCost = safePacks * safePrice
+        item.copy(
+          ingredientName = cleanName,
+          packLabel = packLabel.trim().ifBlank { item.packLabel },
+          packsToBuy = safePacks,
+          packPricePence = safePrice,
+          basketLineCostPence = lineCost,
+          amortizedBatchCostPence = if (item.isPantryStaple && !item.isCustom) minOf(item.amortizedBatchCostPence, lineCost) else lineCost,
+          aisle = aisle,
+        )
+      } else {
+        item
+      }
+    }
+    val updatedList = currentList.copy(items = updatedItems).recalculateTotals()
+    _uiState.update { it.copy(finalShoppingList = updatedList) }
+    persistActiveSavedListIfLinked(updatedList, state.selectedMeal)
+  }
+
+  fun deleteShoppingListItem(ingredientId: String) {
+    val state = _uiState.value
+    val currentList = state.finalShoppingList ?: return
+    val updatedList = currentList.copy(
+      items = currentList.items.filterNot { it.ingredientId == ingredientId },
+    ).recalculateTotals()
+    _uiState.update { it.copy(finalShoppingList = updatedList) }
+    persistActiveSavedListIfLinked(updatedList, state.selectedMeal)
   }
 
   fun toggleShoppingItemChecked(ingredientId: String) {
@@ -354,6 +484,18 @@ class MpzViewModel(
     val updatedList = currentList.copy(items = updatedItems)
     _uiState.update { it.copy(finalShoppingList = updatedList) }
     persistActiveSavedListIfLinked(updatedList, state.selectedMeal)
+  }
+
+  private fun persistActiveSavedRecipeIfLinked(recipe: BatchRecipe, meal: GeneratedMeal?) {
+    val savedId = _uiState.value.activeSavedRecipeId ?: return
+    val nonNullMeal = meal ?: return
+    viewModelScope.launch {
+      container.repository.saveFavouriteRecipe(
+        meal = nonNullMeal,
+        recipe = recipe,
+        idOverride = savedId,
+      )
+    }
   }
 
   private fun persistActiveSavedListIfLinked(list: ShoppingList, meal: GeneratedMeal?) {
@@ -375,10 +517,11 @@ class MpzViewModel(
     val recipe = state.finalRecipe ?: return
     val shoppingList = state.finalShoppingList ?: return
     viewModelScope.launch {
-      val recipeId = container.repository.saveFavouriteRecipe(meal, recipe)
-      val listId = container.repository.saveFavouriteShoppingList(shoppingList, meal, linkedRecipeId = recipeId)
+      val recipeId = container.repository.saveFavouriteRecipe(meal, recipe, idOverride = state.activeSavedRecipeId)
+      val listId = container.repository.saveFavouriteShoppingList(shoppingList, meal, linkedRecipeId = recipeId, idOverride = state.activeSavedListId)
       _uiState.update {
         it.copy(
+          activeSavedRecipeId = recipeId,
           activeSavedListId = listId,
           statusMessage = "Saved recipe & ${shoppingList.supermarket.displayName} shopping list to Favourites",
         )
@@ -391,8 +534,13 @@ class MpzViewModel(
     val meal = state.selectedMeal ?: return
     val recipe = state.finalRecipe ?: return
     viewModelScope.launch {
-      container.repository.saveFavouriteRecipe(meal, recipe)
-      _uiState.update { it.copy(statusMessage = "Saved recipe to Favourites") }
+      val recipeId = container.repository.saveFavouriteRecipe(meal, recipe, idOverride = state.activeSavedRecipeId)
+      _uiState.update {
+        it.copy(
+          activeSavedRecipeId = recipeId,
+          statusMessage = "Saved recipe to Favourites",
+        )
+      }
     }
   }
 
@@ -401,7 +549,7 @@ class MpzViewModel(
     val meal = state.selectedMeal
     val shoppingList = state.finalShoppingList ?: return
     viewModelScope.launch {
-      val listId = container.repository.saveFavouriteShoppingList(shoppingList, meal)
+      val listId = container.repository.saveFavouriteShoppingList(shoppingList, meal, idOverride = state.activeSavedListId)
       _uiState.update {
         it.copy(
           activeSavedListId = listId,
@@ -426,6 +574,7 @@ class MpzViewModel(
         previousMealForUndo = null,
         finalRecipe = saved.recipe,
         finalShoppingList = shoppingList,
+        activeSavedRecipeId = saved.id,
         activeSavedListId = null,
       )
     }
@@ -473,7 +622,9 @@ class MpzViewModel(
     mealCount: Int,
   ) {
     val rescaled = container.swapService.rescaleMealCount(saved.meal, mealCount, supermarket)
-    val updatedRecipe = container.batchRecipeBuilder.build(rescaled, saved.recipe.servingTemperature)
+    val updatedRecipe =
+      container.batchRecipeBuilder.build(rescaled, saved.recipe.servingTemperature)
+        .copy(userNotes = saved.recipe.userNotes)
     viewModelScope.launch {
       container.repository.saveFavouriteRecipe(
         meal = rescaled,

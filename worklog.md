@@ -118,3 +118,16 @@
 - **Verification Run 5**:
   - Command: `$env:JAVA_HOME = "C:\AndroidDev\jdk-17"; .\gradlew.bat testDebugUnitTest assembleDebug assembleRelease --console=plain`
   - Result: **BUILD SUCCESSFUL** — 24/24 unit tests passed, `lintVitalRelease` passed, 0 Kotlin compiler warnings, debug & signed release APKs built cleanly.
+
+---
+
+## Milestone 8: Restart to Splash, Editable Shopping List Items & Recipe Notes (2026-12-08)
+- **Status**: Complete
+- **Summary**:
+  - **Restart From Scratch**: Added `restartFromScratch()` in `MpzViewModel.kt` (resets sliders, presets, active meals, and recipe/list state while preserving saved Favourites and dietary Exclusions) and `restartToSplash()` in `Navigation.kt`. Added frosted-glass `RestartPillButton` to `ConfiguratorScreen.kt` and `GeneratedMealsScreen.kt`, and a Restart action icon in `FinalRecipeScreen.kt`.
+  - **Recipe Notes**: Added backward-compatible `userNotes: String = ""` to `BatchRecipe`, live-editable **Recipe Notes** card on `FinalRecipeScreen.kt`, auto-persistence for saved Favourite recipes, and plain-text/JSON export support in `MpzExportSerializer.kt`.
+  - **Add / Edit / Delete Shopping List Items**: Added `isCustom: Boolean = false` to `ShoppingListItem`, `recalculateTotals()` on `ShoppingList`, `addShoppingListItem` / `editShoppingListItem` / `deleteShoppingListItem` in `MpzViewModel.kt` (preserving custom items across supermarket switches and batch rescaling), and a frosted-glass `ShoppingItemEditorSheet` bottom sheet in `FinalRecipeScreen.kt`.
+  - **Unit Tests**: Added `recipe notes and custom shopping list items round-trip and recalculate totals` in `MpzExportSerializerTest.kt`.
+- **Verification Run 6**:
+  - Command: `$env:JAVA_HOME = "C:\AndroidDev\jdk-17"; .\gradlew.bat testDebugUnitTest assembleRelease --console=plain`
+  - Result: **BUILD SUCCESSFUL** — 25/25 unit tests passed, `lintVitalRelease` passed, 0 Kotlin compiler warnings, signed local release APK generated at `app/build/outputs/apk/release/app-release.apk`.

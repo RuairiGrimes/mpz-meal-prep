@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,24 +23,34 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,8 +64,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.mpz.mealprep.domain.model.AisleCategory
 import com.mpz.mealprep.domain.model.BatchRecipe
 import com.mpz.mealprep.domain.model.MealConstraints
 import com.mpz.mealprep.domain.model.ServingTemperature
@@ -84,7 +97,10 @@ import com.mpz.mealprep.ui.theme.OnGlacierContainer
 import com.mpz.mealprep.ui.theme.OnIndigoContainer
 import com.mpz.mealprep.ui.theme.PeriwinkleSecondary
 import com.mpz.mealprep.ui.theme.PlatinumWhite
+import com.mpz.mealprep.ui.theme.RoseDanger
 import com.mpz.mealprep.ui.theme.SlateSilver
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,16 +109,23 @@ fun FinalRecipeScreen(
   initialTab: Int,
   onSwitchSupermarket: (Supermarket) -> Unit,
   onRescaleMealCount: (Int) -> Unit,
+  onUpdateRecipeNotes: (String) -> Unit,
   onToggleShoppingItem: (String) -> Unit,
+  onAddShoppingItem: (name: String, packLabel: String, packsToBuy: Int, packPricePence: Int, aisle: AisleCategory) -> Unit,
+  onEditShoppingItem: (ingredientId: String, name: String, packLabel: String, packsToBuy: Int, packPricePence: Int, aisle: AisleCategory) -> Unit,
+  onDeleteShoppingItem: (String) -> Unit,
   onSaveBoth: () -> Unit,
   onSaveRecipeOnly: () -> Unit,
   onSaveListOnly: () -> Unit,
   onBuildShareText: (includeJson: Boolean) -> String,
   onGoToMeals: () -> Unit,
+  onRestart: () -> Unit,
   onClearStatus: () -> Unit,
 ) {
   var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
   var showSaveSheet by remember { mutableStateOf(false) }
+  var showAddItemSheet by remember { mutableStateOf(false) }
+  var editingItem by remember { mutableStateOf<ShoppingListItem?>(null) }
   val snackbarHostState = remember { SnackbarHostState() }
   val context = LocalContext.current
 
@@ -181,7 +204,10 @@ fun FinalRecipeScreen(
             color = PlatinumWhite,
           )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+          IconButton(onClick = onRestart) {
+            Icon(Icons.Rounded.RestartAlt, contentDescription = "Restart from scratch", tint = SlateSilver)
+          }
           IconButton(
             onClick = {
               val shareText = onBuildShareText(false)
@@ -216,6 +242,7 @@ fun FinalRecipeScreen(
         BatchRecipeTabContent(
           recipe = recipe,
           onRescaleMealCount = onRescaleMealCount,
+          onUpdateNotes = onUpdateRecipeNotes,
           onSaveClick = { showSaveSheet = true },
         )
       } else if (shoppingList != null) {
@@ -225,6 +252,8 @@ fun FinalRecipeScreen(
           onSwitchSupermarket = onSwitchSupermarket,
           onRescaleMealCount = onRescaleMealCount,
           onToggleItem = onToggleShoppingItem,
+          onAddItemClick = { showAddItemSheet = true },
+          onEditItemClick = { editingItem = it },
           onSaveClick = { showSaveSheet = true },
         )
       }
@@ -292,6 +321,34 @@ fun FinalRecipeScreen(
       }
     }
   }
+
+  if (showAddItemSheet) {
+    ShoppingItemEditorSheet(
+      initialItem = null,
+      onDismiss = { showAddItemSheet = false },
+      onSave = { name, packLabel, packs, pricePence, aisle ->
+        onAddShoppingItem(name, packLabel, packs, pricePence, aisle)
+        showAddItemSheet = false
+      },
+      onDelete = null,
+    )
+  }
+
+  val itemToEdit = editingItem
+  if (itemToEdit != null) {
+    ShoppingItemEditorSheet(
+      initialItem = itemToEdit,
+      onDismiss = { editingItem = null },
+      onSave = { name, packLabel, packs, pricePence, aisle ->
+        onEditShoppingItem(itemToEdit.ingredientId, name, packLabel, packs, pricePence, aisle)
+        editingItem = null
+      },
+      onDelete = {
+        onDeleteShoppingItem(itemToEdit.ingredientId)
+        editingItem = null
+      },
+    )
+  }
 }
 
 @Composable
@@ -349,6 +406,7 @@ internal fun GlassTwoTabSwitch(
 private fun BatchRecipeTabContent(
   recipe: BatchRecipe,
   onRescaleMealCount: (Int) -> Unit,
+  onUpdateNotes: (String) -> Unit,
   onSaveClick: () -> Unit,
 ) {
   LazyColumn(
@@ -479,6 +537,42 @@ private fun BatchRecipeTabContent(
     }
 
     item {
+      GlassCard(contentPadding = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Recipe Notes",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = PlatinumWhite,
+          )
+          Text(
+            text = "Jot down spice tweaks, air-fryer times, or prep reminders (saved with Favourites & Share).",
+            style = MaterialTheme.typography.bodySmall,
+            color = SlateSilver,
+          )
+          OutlinedTextField(
+            value = recipe.userNotes,
+            onValueChange = onUpdateNotes,
+            placeholder = { Text("Add your personal cooking notes...", color = SlateSilver.copy(alpha = 0.7f)) },
+            minLines = 3,
+            maxLines = 6,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = CyanLiquid,
+              unfocusedBorderColor = GlassHighlightBorder.copy(alpha = 0.20f),
+              focusedContainerColor = GlassSurfaceFill.copy(alpha = 0.50f),
+              unfocusedContainerColor = GlassSurfaceFill.copy(alpha = 0.35f),
+              focusedTextColor = PlatinumWhite,
+              unfocusedTextColor = PlatinumWhite,
+              cursorColor = CyanLiquid,
+            ),
+          )
+        }
+      }
+    }
+
+    item {
       PlatinumPrimaryButton(
         text = "Save to Favourites",
         onClick = onSaveClick,
@@ -496,6 +590,8 @@ private fun ShoppingListTabContent(
   onSwitchSupermarket: (Supermarket) -> Unit,
   onRescaleMealCount: (Int) -> Unit,
   onToggleItem: (String) -> Unit,
+  onAddItemClick: () -> Unit,
+  onEditItemClick: (ShoppingListItem) -> Unit,
   onSaveClick: () -> Unit,
 ) {
   val grouped = remember(shoppingList) { shoppingList.groupedByAisle.entries.toList() }
@@ -577,6 +673,15 @@ private fun ShoppingListTabContent(
       }
     }
 
+    item {
+      GlassSecondaryButton(
+        text = "Add Item to Shopping List",
+        onClick = onAddItemClick,
+        leadingIcon = Icons.Rounded.Add,
+        modifier = Modifier.fillMaxWidth(),
+      )
+    }
+
     grouped.forEach { (aisle, aisleItems) ->
       item(key = "header_${aisle.name}") {
         Text(
@@ -588,7 +693,11 @@ private fun ShoppingListTabContent(
         )
       }
       items(aisleItems, key = { it.ingredientId }) { item ->
-        ShoppingItemRow(item = item, onToggle = { onToggleItem(item.ingredientId) })
+        ShoppingItemRow(
+          item = item,
+          onToggle = { onToggleItem(item.ingredientId) },
+          onEdit = { onEditItemClick(item) },
+        )
       }
     }
 
@@ -608,6 +717,7 @@ private fun ShoppingListTabContent(
 private fun ShoppingItemRow(
   item: ShoppingListItem,
   onToggle: () -> Unit,
+  onEdit: () -> Unit,
 ) {
   GlassCard(
     elevated = !item.checked,
@@ -637,7 +747,11 @@ private fun ShoppingItemRow(
           textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
         )
         Text(
-          text = "${item.totalRequiredGrams}g needed -> ${item.packsToBuy}x ${item.packLabel}",
+          text = if (item.isCustom || item.totalRequiredGrams <= 0) {
+            "${item.packsToBuy}x ${item.packLabel}"
+          } else {
+            "${item.totalRequiredGrams}g needed -> ${item.packsToBuy}x ${item.packLabel}"
+          },
           style = MaterialTheme.typography.bodySmall,
           color = SlateSilver,
         )
@@ -662,6 +776,188 @@ private fun ShoppingItemRow(
           color = SlateSilver,
         )
       }
+      IconButton(
+        onClick = onEdit,
+        modifier = Modifier.size(34.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Edit,
+          contentDescription = "Edit item",
+          tint = SlateSilver,
+          modifier = Modifier.size(17.dp),
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShoppingItemEditorSheet(
+  initialItem: ShoppingListItem?,
+  onDismiss: () -> Unit,
+  onSave: (name: String, packLabel: String, packsToBuy: Int, packPricePence: Int, aisle: AisleCategory) -> Unit,
+  onDelete: (() -> Unit)?,
+) {
+  var name by remember(initialItem) { mutableStateOf(initialItem?.ingredientName.orEmpty()) }
+  var packLabel by remember(initialItem) { mutableStateOf(initialItem?.packLabel ?: "1 pack") }
+  var packsToBuy by remember(initialItem) { mutableIntStateOf(initialItem?.packsToBuy ?: 1) }
+  var priceGbpText by remember(initialItem) {
+    mutableStateOf(
+      if (initialItem != null) String.format(Locale.UK, "%.2f", initialItem.packPricePence / 100.0)
+      else "1.50",
+    )
+  }
+  var selectedAisle by remember(initialItem) { mutableStateOf(initialItem?.aisle ?: AisleCategory.PRODUCE) }
+
+  val textFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = CyanLiquid,
+    unfocusedBorderColor = GlassHighlightBorder.copy(alpha = 0.20f),
+    focusedContainerColor = GlassSurfaceFill.copy(alpha = 0.55f),
+    unfocusedContainerColor = GlassSurfaceFill.copy(alpha = 0.40f),
+    focusedTextColor = PlatinumWhite,
+    unfocusedTextColor = PlatinumWhite,
+    cursorColor = CyanLiquid,
+  )
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = ObsidianDeep,
+    contentColor = PlatinumWhite,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = if (initialItem == null) "Add Shopping List Item" else "Edit Shopping List Item",
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          color = PlatinumWhite,
+        )
+        if (onDelete != null) {
+          TextButton(onClick = onDelete) {
+            Icon(
+              imageVector = Icons.Outlined.DeleteOutline,
+              contentDescription = null,
+              tint = RoseDanger,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text("Remove", color = RoseDanger, fontWeight = FontWeight.SemiBold)
+          }
+        }
+      }
+
+      OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        label = { Text("Item Name") },
+        placeholder = { Text("e.g. Fresh Coriander, Foil Trays") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = textFieldColors,
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        OutlinedTextField(
+          value = packLabel,
+          onValueChange = { packLabel = it },
+          label = { Text("Pack / Size") },
+          placeholder = { Text("e.g. 500g pack") },
+          singleLine = true,
+          modifier = Modifier.weight(1.2f),
+          shape = RoundedCornerShape(14.dp),
+          colors = textFieldColors,
+        )
+        OutlinedTextField(
+          value = priceGbpText,
+          onValueChange = { input ->
+            if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+              priceGbpText = input
+            }
+          },
+          label = { Text("Price (£)") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+          modifier = Modifier.weight(0.8f),
+          shape = RoundedCornerShape(14.dp),
+          colors = textFieldColors,
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text("Quantity (Packs)", style = MaterialTheme.typography.labelLarge, color = SlateSilver)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          SmallGlassStepperButton(
+            icon = Icons.Rounded.Remove,
+            enabled = packsToBuy > 1,
+            onClick = { packsToBuy = (packsToBuy - 1).coerceAtLeast(1) },
+          )
+          Text(
+            text = "${packsToBuy}x",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = PlatinumWhite,
+          )
+          SmallGlassStepperButton(
+            icon = Icons.Rounded.Add,
+            enabled = packsToBuy < 20,
+            onClick = { packsToBuy = (packsToBuy + 1).coerceAtMost(20) },
+          )
+        }
+      }
+
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Supermarket Aisle", style = MaterialTheme.typography.labelLarge, color = SlateSilver)
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          AisleCategory.entries.forEach { aisle ->
+            FilterChip(
+              selected = selectedAisle == aisle,
+              onClick = { selectedAisle = aisle },
+              label = { Text(aisle.label) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = PlatinumWhite,
+                selectedLabelColor = InkOnPlatinum,
+                containerColor = GlassSurfaceFill.copy(alpha = 0.55f),
+                labelColor = SlateSilver,
+              ),
+            )
+          }
+        }
+      }
+
+      Spacer(Modifier.height(4.dp))
+      PlatinumPrimaryButton(
+        text = if (initialItem == null) "Add to List" else "Save Changes",
+        enabled = name.isNotBlank(),
+        onClick = {
+          val parsedPence = ((priceGbpText.toDoubleOrNull() ?: 0.0) * 100.0).roundToInt().coerceAtLeast(0)
+          onSave(name.trim(), packLabel.trim().ifBlank { "1 pack" }, packsToBuy, parsedPence, selectedAisle)
+        },
+        modifier = Modifier.fillMaxWidth(),
+      )
     }
   }
 }

@@ -43,6 +43,7 @@ data class ShoppingListItem(
   val amortizedBatchCostPence: Int,
   val isPantryStaple: Boolean,
   val checked: Boolean = false,
+  val isCustom: Boolean = false,
 )
 
 @Serializable
@@ -58,6 +59,17 @@ data class ShoppingList(
 ) {
   val groupedByAisle: Map<AisleCategory, List<ShoppingListItem>>
     get() = items.groupBy { it.aisle }.toSortedMap(compareBy { it.sortOrder })
+
+  fun recalculateTotals(): ShoppingList {
+    val safeMeals = mealCount.coerceAtLeast(1)
+    val basketTotal = items.sumOf { it.basketLineCostPence }
+    val amortizedTotal = items.sumOf { it.amortizedBatchCostPence }
+    return copy(
+      estimatedBasketTotalPence = basketTotal,
+      estimatedCostPerMealPence = (amortizedTotal + safeMeals / 2) / safeMeals,
+      basketCostPerMealPence = (basketTotal + safeMeals / 2) / safeMeals,
+    )
+  }
 }
 
 @Serializable

@@ -8,8 +8,10 @@ import com.mpz.mealprep.domain.engine.BatchRecipeBuilder
 import com.mpz.mealprep.domain.engine.MacroPortionSolver
 import com.mpz.mealprep.domain.engine.MealGenerationEngine
 import com.mpz.mealprep.domain.engine.UkSupermarketCostCalculator
+import com.mpz.mealprep.domain.model.AisleCategory
 import com.mpz.mealprep.domain.model.MealConstraints
 import com.mpz.mealprep.domain.model.NutritionalExtrasRegistry
+import com.mpz.mealprep.domain.model.ShoppingListItem
 import com.mpz.mealprep.domain.model.Supermarket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,5 +54,47 @@ class MpzExportSerializerTest {
     assertTrue(text.contains("MPZ (Meal Prep Zone)"))
     assertTrue(text.contains("Supermarket: Asda"))
     assertTrue(text.contains("£"))
+  }
+
+  @Test
+  fun `recipe notes and custom shopping list items round-trip and recalculate totals`() {
+    val constraints = MealConstraints(mealCount = 5, targetProteinG = 55, preferredSupermarket = Supermarket.TESCO)
+    val meal = engine.generateFourMeals(constraints).meals.first()
+    val recipe = recipeBuilder.build(meal, constraints.servingTemperature)
+      .copy(userNotes = "Air fry chicken at 195C for 14 mins; add extra smoked paprika.")
+    val baseList = costCalculator.buildShoppingList(
+      id = "custom_items_test",
+      title = meal.name,
+      components = meal.allComponents,
+      mealCount = meal.mealCount,
+      supermarket = Supermarket.TESCO,
+    )
+    val customItem = ShoppingListItem(
+      ingredientId = "custom_foil_trays",
+      ingredientName = "Meal Prep Foil Trays",
+      aisle = AisleCategory.CUPBOARD_GRAINS,
+      totalRequiredGrams = 0,
+      packWeightG = 0,
+      packLabel = "5-pack",
+      packsToBuy = 2,
+      packPricePence = 150,
+      basketLineCostPence = 300,
+      amortizedBatchCostPence = 300,
+      isPantryStaple = false,
+      checked = false,
+      isCustom = true,
+    )
+    val updatedList = baseList.copy(items = baseList.items + customItem).recalculateTotals()
+    assertEquals(baseList.estimatedBasketTotalPence + 300, updatedList.estimatedBasketTotalPence)
+
+    val json = serializer.exportBundleJson(recipe, updatedList)
+    val decoded = serializer.decodeBundleJson(json)
+    assertEquals(recipe.userNotes, decoded.recipe?.userNotes)
+    assertTrue(decoded.shoppingList?.items?.any { it.ingredientId == "custom_foil_trays" && it.isCustom } == true)
+
+    val text = serializer.formatCompletePrepAsText(recipe, updatedList)
+    assertTrue(text.contains("Personal Notes:"))
+    assertTrue(text.contains("Air fry chicken at 195C"))
+    assertTrue(text.contains("Meal Prep Foil Trays — 2x 5-pack (£3.00)"))
   }
 }

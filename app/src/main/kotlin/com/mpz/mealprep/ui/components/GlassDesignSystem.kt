@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -341,6 +342,42 @@ fun GlassSecondaryButton(
       maxLines = 1,
       softWrap = false,
       overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+/**
+ * Compact frosted-glass pill button for restarting the flow back to the Splash Screen.
+ */
+@Composable
+fun RestartPillButton(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val pillShape = RoundedCornerShape(999.dp)
+  Row(
+    modifier = modifier
+      .clip(pillShape)
+      .background(GlassSurfaceFill.copy(alpha = 0.55f), pillShape)
+      .border(1.dp, GlassHighlightBorder.copy(alpha = 0.20f), pillShape)
+      .clickable(onClick = onClick)
+      .padding(horizontal = 12.dp, vertical = 7.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
+  ) {
+    Icon(
+      imageVector = Icons.Rounded.RestartAlt,
+      contentDescription = "Restart from scratch",
+      tint = CyanLiquid,
+      modifier = Modifier.size(16.dp),
+    )
+    Text(
+      text = "Restart",
+      style = MaterialTheme.typography.labelMedium,
+      fontWeight = FontWeight.SemiBold,
+      color = PlatinumWhite,
+      maxLines = 1,
+      softWrap = false,
     )
   }
 }

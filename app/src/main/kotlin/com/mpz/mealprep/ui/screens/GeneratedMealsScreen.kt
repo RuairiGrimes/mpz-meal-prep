@@ -42,6 +42,7 @@ import com.mpz.mealprep.ui.components.GlassSecondaryButton
 import com.mpz.mealprep.ui.components.MacroSummaryGrid
 import com.mpz.mealprep.ui.components.MealAttributeBadges
 import com.mpz.mealprep.ui.components.PlatinumPrimaryButton
+import com.mpz.mealprep.ui.components.RestartPillButton
 import com.mpz.mealprep.ui.components.SmallMetaBadge
 import com.mpz.mealprep.ui.components.StoreSelectorRow
 import com.mpz.mealprep.ui.components.formatMaxMinutes
@@ -65,6 +66,7 @@ fun GeneratedMealsScreen(
   onRegenerate: () -> Unit,
   onSelectMeal: (GeneratedMeal) -> Unit,
   onBackToConfigurator: () -> Unit,
+  onRestart: () -> Unit,
 ) {
   val result = uiState.generationResult
   val meals = result?.meals.orEmpty()
@@ -79,23 +81,34 @@ fun GeneratedMealsScreen(
   ) {
     // Header
     item {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          text = "CURATED FOR YOUR CONSTRAINTS",
-          style = MaterialTheme.typography.labelSmall,
-          color = CyanLiquid,
-          fontWeight = FontWeight.Bold,
-        )
-        Text(
-          text = "4 Tailored Meals",
-          style = MaterialTheme.typography.headlineMedium,
-          color = PlatinumWhite,
-        )
-        Text(
-          text = "${constraints.mealCount}x · ${constraints.targetProteinG}g P · ${formatMaxMinutes(constraints.maxCookMinutes)} · ${constraints.preferredSupermarket.displayName}",
-          style = MaterialTheme.typography.bodySmall,
-          color = SlateSilver,
-        )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+      ) {
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = "CURATED FOR YOUR CONSTRAINTS",
+            style = MaterialTheme.typography.labelSmall,
+            color = CyanLiquid,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "4 Tailored Meals",
+            style = MaterialTheme.typography.headlineMedium,
+            color = PlatinumWhite,
+          )
+          Text(
+            text = "${constraints.mealCount}x · ${constraints.targetProteinG}g P · ${formatMaxMinutes(constraints.maxCookMinutes)} · ${constraints.preferredSupermarket.displayName}",
+            style = MaterialTheme.typography.bodySmall,
+            color = SlateSilver,
+          )
+        }
+        Spacer(Modifier.width(8.dp))
+        RestartPillButton(onClick = onRestart)
       }
     }
 

@@ -105,6 +105,7 @@ data class BatchRecipe(
   val reheatGuidance: String,
   val freezeGuidance: String,
   val constraintFitNotes: List<ConstraintFitNote>,
+  val userNotes: String = "",
 )
 
 data class SwapCandidate(

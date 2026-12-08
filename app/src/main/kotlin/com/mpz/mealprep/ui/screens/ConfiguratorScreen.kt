@@ -54,6 +54,7 @@ import com.mpz.mealprep.domain.model.Supermarket
 import com.mpz.mealprep.domain.model.formatGbp
 import com.mpz.mealprep.ui.components.GlassCard
 import com.mpz.mealprep.ui.components.PlatinumPrimaryButton
+import com.mpz.mealprep.ui.components.RestartPillButton
 import com.mpz.mealprep.ui.components.SmallMetaBadge
 import com.mpz.mealprep.ui.components.StoreSelectorRow
 import com.mpz.mealprep.ui.components.formatMaxMinutes
@@ -87,6 +88,7 @@ fun ConfiguratorScreen(
   onApplyPreset: (CyclicalPreset) -> Unit,
   onOpenExtras: () -> Unit,
   onOpenExclusions: () -> Unit,
+  onRestart: () -> Unit,
   onGenerateMeals: () -> Unit,
 ) {
   val constraints = uiState.constraints
@@ -100,23 +102,34 @@ fun ConfiguratorScreen(
   ) {
     // Editorial Header
     item {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          text = "MPZ",
-          style = MaterialTheme.typography.labelMedium,
-          color = CyanLiquid,
-          fontWeight = FontWeight.Bold,
-        )
-        Text(
-          text = "Configure Your Week",
-          style = MaterialTheme.typography.headlineMedium,
-          color = PlatinumWhite,
-        )
-        Text(
-          text = "${uiState.allIngredients.size} UK ingredients · ${uiState.archetypeCount} culinary styles",
-          style = MaterialTheme.typography.bodySmall,
-          color = SlateSilver,
-        )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+      ) {
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = "MPZ",
+            style = MaterialTheme.typography.labelMedium,
+            color = CyanLiquid,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "Configure Your Week",
+            style = MaterialTheme.typography.headlineMedium,
+            color = PlatinumWhite,
+          )
+          Text(
+            text = "${uiState.allIngredients.size} UK ingredients · ${uiState.archetypeCount} culinary styles",
+            style = MaterialTheme.typography.bodySmall,
+            color = SlateSilver,
+          )
+        }
+        Spacer(Modifier.width(8.dp))
+        RestartPillButton(onClick = onRestart)
       }
     }
 
